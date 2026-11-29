@@ -76,6 +76,7 @@ h1 em { font-style: normal; color: var(--lamp); }
   background: rgba(27,33,69,.85); color: var(--ink); border: 1px solid rgba(255,255,255,.15);
   font: 700 13px var(--body); cursor: pointer;
 }
+#pauseBtn { right: calc(58px + env(safe-area-inset-right, 0px)); }
 #barkBtn {
   position: fixed; z-index: 4;
   right: calc(22px + env(safe-area-inset-right, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px));
@@ -92,7 +93,17 @@ h1 em { font-style: normal; color: var(--lamp); }
 
 <canvas id="game" aria-label="Ігрове поле: будинок Алекса"></canvas>
 <button class="icon-btn" id="muteBtn" aria-label="Вимкнути звук">ЗВУК</button>
+<button class="icon-btn" id="pauseBtn" aria-label="Пауза (Esc)" title="Пауза (Esc)" hidden>❚❚</button>
 <button id="barkBtn" aria-label="Гавкнути">ГАВ!</button>
+
+<div class="overlay" id="pauseOverlay" hidden>
+  <div class="card">
+    <div class="eyebrow">Арчі завмер і прислухається</div>
+    <h1><em>Пауза</em></h1>
+    <p>Грабіжники теж завмерли. Натисніть <strong>Esc</strong> або кнопку нижче, щоб продовжити.</p>
+    <button class="btn" id="resumeBtn">Продовжити</button>
+  </div>
+</div>
 
 <div class="overlay" id="overlay">
   <div class="card" id="card">
@@ -104,6 +115,7 @@ h1 em { font-style: normal; color: var(--lamp); }
       <kbd>Пробіл</kbd><span>гавкнути: оглушує всіх поруч</span>
       <kbd>Наскочити</kbd><span>кусь! Оглушений грабіжник отримує подвійно</span>
       <kbd>Кісточка</kbd><span>зумі: Арчі носиться як скажений</span>
+      <kbd>Esc</kbd><span>пауза</span>
     </div>
     <button class="btn" id="startBtn">Захистити Алекса</button>
   </div>
@@ -210,13 +222,16 @@ const keys = new Set();
 let barkQueued = false;
 addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
+  if ((k === "escape" || k === "p" || k === "з") && !e.repeat) { e.preventDefault(); togglePause(); return; }
+  if (S && S.mode === "paused") return;
   if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
   if ((k === " " || k === "j") && !e.repeat) barkQueued = true;
   if (k === "m" && !e.repeat) toggleMute();
   keys.add(k);
 });
 addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
-addEventListener("blur", () => keys.clear());
+addEventListener("blur", () => { keys.clear(); setPaused(true); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) setPaused(true); });
 
 const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, active: false };
 cvs.addEventListener("pointerdown", e => {
@@ -240,6 +255,19 @@ function toggleMute() {
   muteBtn.setAttribute("aria-label", muted ? "Увімкнути звук" : "Вимкнути звук");
 }
 muteBtn.addEventListener("click", toggleMute);
+
+const pauseOverlay = document.getElementById("pauseOverlay");
+const pauseBtn = document.getElementById("pauseBtn");
+function setPaused(on) {
+  if (!S || (on ? S.mode !== "play" : S.mode !== "paused")) return;
+  S.mode = on ? "paused" : "play";
+  pauseOverlay.hidden = !on;
+  keys.clear(); barkQueued = false; stick.id = null; stick.active = false;
+  if (on) document.getElementById("resumeBtn").focus(); else pauseBtn.blur();
+}
+function togglePause() { if (S) setPaused(S.mode === "play"); }
+pauseBtn.addEventListener("click", togglePause);
+document.getElementById("resumeBtn").addEventListener("click", () => setPaused(false));
 
 /* ---------- state ---------- */
 const WAVES = [
@@ -484,6 +512,7 @@ let best = 0;
 try { best = +localStorage.getItem("archie-best") || 0; } catch (e) {}
 function endGame(won) {
   S.mode = won ? "win" : "over";
+  pauseBtn.hidden = true;
   const pts = S.score * 100 + S.alex.hp * 250 + (won ? 1000 : 0);
   const isBest = pts > best;
   if (isBest) { best = pts; try { localStorage.setItem("archie-best", String(pts)); } catch (e) {} }
@@ -508,7 +537,9 @@ function endGame(won) {
 function start() {
   audio();
   overlay.hidden = true;
+  pauseOverlay.hidden = true;
   newGame();
+  pauseBtn.hidden = false;
   cvs.focus && cvs.focus();
 }
 document.getElementById("startBtn").addEventListener("click", start);
@@ -900,7 +931,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (S && S.mode === "play") update(dt);
-  else if (S) { // let effects finish on end screens
+  else if (S && S.mode !== "paused") { // let effects finish on end screens
     for (const t of S.texts) t.t += dt; for (const f of S.fx) { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; }
   }
   render();
